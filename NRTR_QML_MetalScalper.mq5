@@ -50,6 +50,13 @@
 //|  context = no entry). COPPER is the third metal. NO DATA = no    |
 //|  vote, no gate; nothing is ever invented.                        |
 //|                                                                  |
+//|  v1.13.0 (2026-11-26): EVIDENCE FILTERS from the journal's own   |
+//|  14,276 outcomes. RADAR (32%), QML (47%) and SWING QML (48%)     |
+//|  showed no condition above break-even: off by default, still     |
+//|  drawn and journaled. No scalp against the H1 context; an M5     |
+//|  pullback needs H1 with it, an M15 swing pullback needs H4 with  |
+//|  it. Every one is its own switch.                                |
+//|                                                                  |
 //|  v1.12.0 (2026-11-12): CANDLE INTEGRITY. A hole in the M1 / M5 / |
 //|  M15 candles is classified: WEEKEND and DAILY CLOSE are          |
 //|  legitimate and only named; a DATA GAP or a LONG CLOSE closes    |
@@ -63,7 +70,7 @@
 //|  Personal tool. No network, no Telegram, no DLL, no files.       |
 //+------------------------------------------------------------------+
 #property copyright   "Personal use - demo trading tool"
-#property version     "1.122"
+#property version     "1.130"
 #property description "Gold/Silver/Copper: M15 context, M5 regime+structure, M1 trigger, risk engine, auto lot, MH15 PLUS table."
 #property description "Auto scalp + QML/pullback/NY-trap/radar plans, macro vote (DXY, bond, USD news, H4/H1), news guard, smart exit."
 #property description "The MT5 Algo Trading button is the on/off switch. Only orders with this EA magic are ever touched."
@@ -4131,11 +4138,19 @@ input double         InpPlanTp1R         = 1.0;         // Plan TP1 (R)
 input double         InpPlanTp2R         = 2.0;         // Plan TP2 (R)
 input bool           InpPlanUseTp2       = true;        // Limit order TP = TP2 (2R) instead of TP1 (1R) - the default since 1.10.0, an explicit decision
 input double         InpPlanMinRiskAtr   = 1.0;         // A plan's stop at least x ATR away (a structural stop inside the noise is pushed out; TP1/TP2 follow); 0 = off
-input bool           InpTradeQml         = true;        // Trade M5 QML plans
+input bool           InpTradeQml         = false;       // Trade M5 QML plans. OFF since 1.13.0: 47% reached TP1 before the SL over 1,966 journaled plans, no condition above 50%. Still drawn and journaled
 input bool           InpTradePullback    = true;        // Trade M5 pullback plans
 input bool           InpTradeNyTrap      = true;        // Trade NY trap plans
-input bool           InpTradeSwing       = true;        // Trade M15 swing plans (QML + pullback)
-input bool           InpTradeRadar       = true;        // Trade IMPULSE RADAR plans (STOP orders beyond the nearest level)
+input bool           InpTradeSwing       = true;        // Trade M15 swing plans (the pullback; the swing QML needs the next input too)
+input bool           InpTradeSwingQml    = false;       // ... and the M15 swing QML. OFF since 1.13.0: 48% over 614 journaled plans, no condition above 50%
+input bool           InpTradeRadar       = false;       // Trade IMPULSE RADAR plans (STOP orders beyond the nearest level). OFF since 1.13.0: 32% over 2,153 journaled plans, below 50% at every score, session and symbol
+input group "Evidence filters (1.13.0): each comes from the journal's own outcomes (3 Oct - 25 Nov 2026, 14,276 closed plans). They only REMOVE an entry; no H1 / H4 context = no filter"
+input bool           InpScalpNotAgainstH1 = true;       // No M1 scalp AGAINST the H1 context (against: 58% then 54%, under the 61% it needs - confirmed on both halves; with / neutral: 63-64%)
+input bool           InpPbNeedH1         = true;        // M5 pullback only WITH the H1 context (with: 56% of 596; neutral 51%; against 46%)
+input bool           InpSwingPbNeedH4    = true;        // M15 swing pullback only WITH the H4 context (with: 60% of 211; neutral / against: 42%)
+input int            InpRangeDays        = 10;          // RANGE POSITION: the range = high / low of the last N days of closed H4 bars (journaled as range_pos with every plan)
+input bool           InpRangeEdgeGate    = false;       // RANGE EDGE gate (OFF: not proven yet - the journal measures it first): no pullback / scalp SELL at the bottom of the range, no BUY at its top
+input double         InpRangeEdge        = 0.20;        // ... the bottom / top share of the range that counts as its edge
 input double         InpRadarBufAtr      = 0.15;        // Radar stop order: buffer beyond the level (x ATR5)
 input group "Macro vote (dollar index, a US 10-year bond, the news, H4 / H1): a strong vote AGAINST a trade blocks it unless the metal's own structure is A+"
 input bool           InpMacroGate        = true;        // A strong macro vote AGAINST a trade blocks it (false = show the vote, gate nothing)
@@ -4314,6 +4329,13 @@ bool     g_clockGuards;
 bool     g_smartExit;
 bool     g_profitLock;   // the profit lock, its own switch (tests flip it)
 bool     g_flipCutLoss;  // the explicit STRUCTURAL CUT (tests flip it)
+bool     g_tradeRadar;   // 1.13.0: the plan-kind switches and the evidence filters (tests flip them; the inputs are the source of truth)
+bool     g_tradeQml;
+bool     g_tradeSwingQml;
+bool     g_scalpNotH1;
+bool     g_pbNeedH1;
+bool     g_swingPbNeedH4;
+bool     g_rangeEdgeGate;
 int      g_swingSess;    // named-session masks per family (bits as g_sessOpen); 0 = ALL
 int      g_m5Sess;
 int      g_scalpSess;
@@ -4416,7 +4438,7 @@ NqGapInfo g_gap5;
 NqGapInfo g_gap15;
 string   g_gapText;      // "" = every timeframe valid
 // journal: last known status per plan (by signal id) so only CHANGES are emitted
-#define NQ_EA_VERSION "1.12.2"
+#define NQ_EA_VERSION "1.13.0"
 string   g_jrCmt[];
 int      g_jrStatus[];
 int      g_jrN;
@@ -4563,6 +4585,9 @@ void   NqDrawWarn();
 void   NqLabelOne(string id, int x, int y, string txt, color clr, int size, string font, int anchor);
 int    NqSplitLabel(string txt, string &parts[]);
 void   NqStudiesInit();
+double NqRangePos(double price, double &lo, double &hi);
+bool   NqEvidenceBlocksPlan(const NqPlan &p, string &why);
+bool   NqEvidenceBlocksScalp(int dir, string &why);
 void   NqGapsInit();
 void   NqReadGaps();
 int    NqGapGateBits();
@@ -4618,7 +4643,8 @@ int OnInit()
       return INIT_PARAMETERS_INCORRECT;
    }
    if(InpAdrDays < 5 || InpAdrDays > 60 || InpAdrRoomX < 0.0 || InpAdrRoomX > 10.0 || InpLadderMaxRank < 1 || InpLadderMaxRank > 3 ||
-      InpStudyBlockLevel < 1 || InpStudyBlockLevel > 4 || InpStudyBars < 150 || InpStudyBars > 3000 || InpLadderMinGap < 0.0)
+      InpStudyBlockLevel < 1 || InpStudyBlockLevel > 4 || InpStudyBars < 150 || InpStudyBars > 3000 || InpLadderMinGap < 0.0 ||
+      InpRangeDays < 2 || InpRangeDays > 60 || InpRangeEdge < 0.0 || InpRangeEdge > 0.45)
    {
       Print("NQ: invalid MH15 PLUS inputs (ADR days 5-60, room x 0-10, ladder rank 1-3, study block level 1-4, study bars 150-3000)");
       return INIT_PARAMETERS_INCORRECT;
@@ -4638,6 +4664,13 @@ int OnInit()
    g_smartExit = InpSmartExit;
    g_profitLock = InpProfitLock;
    g_flipCutLoss = InpSmartFlipCutLoss;
+   g_tradeRadar = InpTradeRadar;
+   g_tradeQml = InpTradeQml;
+   g_tradeSwingQml = InpTradeSwingQml;
+   g_scalpNotH1 = InpScalpNotAgainstH1;
+   g_pbNeedH1 = InpPbNeedH1;
+   g_swingPbNeedH4 = InpSwingPbNeedH4;
+   g_rangeEdgeGate = InpRangeEdgeGate;
    g_swingSess = (int)InpSwingSessions;
    g_m5Sess = (int)InpM5Sessions;
    g_scalpSess = (int)InpScalpSessions;
@@ -5320,10 +5353,123 @@ bool NqKindEnabled(const NqPlan &p)
    if(p.kind == NQ_PLAN_NY)
       return InpTradeNyTrap;
    if(p.kind == NQ_PLAN_RADAR)
-      return InpTradeRadar;
+      return g_tradeRadar;
    if(p.tf == 900)
-      return InpTradeSwing;
-   return (p.kind == NQ_PLAN_QML) ? InpTradeQml : InpTradePullback;
+      return InpTradeSwing && (p.kind != NQ_PLAN_QML || g_tradeSwingQml);
+   return (p.kind == NQ_PLAN_QML) ? g_tradeQml : InpTradePullback;
+}
+
+//+------------------------------------------------------------------+
+//| EVIDENCE FILTERS (1.13.0). Read off the journal's own outcomes    |
+//| (14,276 closed plans, 3 Oct - 25 Nov 2026, found on the first 80% |
+//| of the dates and checked on the last 20%):                        |
+//|  SCALP against the H1 context: 58% then 54% - under the 61% it    |
+//|        needs (confirmed on both halves). With / neutral: 63-64%.  |
+//|  M5 PULLBACK: with the H1 context 56% (n 596), neutral 51%,       |
+//|        against 46% - it is a with-trend setup, so it needs H1.    |
+//|  M15 SWING PULLBACK: with the H4 context 60% (n 211), otherwise   |
+//|        42% - it needs H4.                                         |
+//| The context is the same reading the journal carries (h1_ctx /     |
+//| h4_ctx: NRTR direction confirmed by EMA200). A context that is    |
+//| not available or whose EMA is not ready = no filter. They gate    |
+//| NEW entries only, each on its own switch.                         |
+//+------------------------------------------------------------------+
+// the READY context of a higher timeframe: +1 / -1 / 0 neutral; have = false when there is none to judge by
+int NqHtfCtx(const NqSeries &s, bool okS, bool &have)
+{
+   have = false;
+   if(!okS || s.n < 1)
+      return 0;
+   int i = s.n - 1;
+   if(i >= ArraySize(s.ctx) || i >= ArraySize(s.emaS) || s.emaS[i] <= 0.0)
+      return 0;
+   have = true;
+   return s.ctx[i];
+}
+
+// RANGE POSITION (1.13.0). The trend rules are late in a range: after 44 -> 42 they sell 42, after the turn they
+// buy 44. Where an entry sits in the range of the last InpRangeDays days (closed H4 bars) is therefore measured:
+// 0 = at the low, 1 = at the high, below 0 / above 1 = outside it. It is journaled with every plan (range_pos),
+// shown on the table, and - only when the owner switches the gate on - used to remove a with-trend entry at the
+// range's own edge. NQ_NO_RANGE = no H4 bars to measure with.
+#define NQ_NO_RANGE -1000.0
+double NqRangePos(double price, double &lo, double &hi)
+{
+   lo = 0.0;
+   hi = 0.0;
+   if(!g_h4Ok || g_h4.n < 12)
+      return NQ_NO_RANGE;
+   int from = g_h4.n - InpRangeDays * 6;
+   if(from < 0)
+      from = 0;
+   lo = g_h4.l[from];
+   hi = g_h4.h[from];
+   for(int i = from; i < g_h4.n; i++)
+   {
+      if(g_h4.l[i] < lo)
+         lo = g_h4.l[i];
+      if(g_h4.h[i] > hi)
+         hi = g_h4.h[i];
+   }
+   if(hi <= lo)
+      return NQ_NO_RANGE;
+   return (price - lo) / (hi - lo);
+}
+
+bool NqRangeEdgeBlocks(int dir, double entry, string &why)
+{
+   why = "";
+   if(!g_rangeEdgeGate || dir == 0)
+      return false;
+   double lo = 0.0;
+   double hi = 0.0;
+   double rp = NqRangePos(entry, lo, hi);
+   if(rp <= NQ_NO_RANGE + 1.0)
+      return false;
+   bool edge = (dir < 0) ? (rp < InpRangeEdge) : (rp > 1.0 - InpRangeEdge);
+   if(!edge)
+      return false;
+   why = "RANGE EDGE: ";
+   why = why + ((dir < 0) ? "SELL" : "BUY") + " at " + DoubleToString(100.0 * rp, 0) + "% of the " + IntegerToString(InpRangeDays) + "-day range (" +
+         DoubleToString(lo, g_digits) + " - " + DoubleToString(hi, g_digits) + "): " + ((dir < 0) ? "selling the bottom" : "buying the top") + " of the range";
+   return true;
+}
+
+bool NqEvidenceBlocksPlan(const NqPlan &p, string &why)
+{
+   why = "";
+   if(p.kind != NQ_PLAN_PB)
+      return false;
+   if(NqRangeEdgeBlocks(p.dir, p.entry, why))
+      return true;
+   bool have = false;
+   if(p.tf == 900)
+   {
+      int c4 = NqHtfCtx(g_h4, g_h4Ok, have);
+      if(!g_swingPbNeedH4 || !have || c4 == p.dir)
+         return false;
+      why = "SWING PULLBACK needs the H4 context WITH it (H4 " + NqContextText(c4) + "): with H4 60% of the journaled plans reached TP1 first, otherwise 42%";
+      return true;
+   }
+   int c1 = NqHtfCtx(g_h1, g_h1Ok, have);
+   if(!g_pbNeedH1 || !have || c1 == p.dir)
+      return false;
+   why = "PULLBACK needs the H1 context WITH it (H1 " + NqContextText(c1) + "): with H1 56% of the journaled plans reached TP1 first, neutral 51%, against 46%";
+   return true;
+}
+
+bool NqEvidenceBlocksScalp(int dir, string &why)
+{
+   why = "";
+   double pxS = (dir > 0) ? SymbolInfoDouble(g_sym, SYMBOL_ASK) : SymbolInfoDouble(g_sym, SYMBOL_BID);
+   if(NqRangeEdgeBlocks(dir, pxS, why))
+      return true;
+   bool have = false;
+   int c1 = NqHtfCtx(g_h1, g_h1Ok, have);
+   if(!g_scalpNotH1 || !have || dir == 0 || c1 != -dir)
+      return false;
+   why = "AGAINST THE H1 CONTEXT (H1 " + NqContextText(c1) + "): scalps against H1 won 58% then 54% in the journal, under the 61% a scalp needs";
+   return true;
 }
 
 bool NqIsOurs(long magic, string sym)
@@ -7022,6 +7168,14 @@ string NqEventJson(const NqPlan &p, string event, string extra)
               NqJsonN("risk_pct", InpRiskPct, 2) + "," +
               NqJsonS("session", NqSessionName());   // ASIA / LONDON / NY / OFF when the event was recorded (1.10.0, append-only)
    j = j + "," + NqJsonS("engine", "NQ-METAL");          // which engine made the signal (the twins say NQ-CRYPTO / NQ-FOREX): SignalMesh's "engine detail"
+   // 1.13.0: where the entry sits in the N-day range and how wide the stop is in ATR(M5), so the journal can measure both
+   double rgLo = 0.0;
+   double rgHi = 0.0;
+   double rgPos = NqRangePos(p.entry, rgLo, rgHi);
+   if(rgPos > NQ_NO_RANGE + 1.0)
+      j = j + "," + NqJsonN("range_pos", rgPos, 2) + "," + NqJsonN("range_low", rgLo, g_digits) + "," + NqJsonN("range_high", rgHi, g_digits) + "," + NqJsonI("range_days", InpRangeDays);
+   if(n5 > 0 && g_s5.atr[n5 - 1] > 0.0 && p.risk > 0.0)
+      j = j + "," + NqJsonN("risk_atr", p.risk / g_s5.atr[n5 - 1], 2);
    j = j + "," + NqJsonS("asset", NqAssetName(g_sym));   // the SignalMesh asset name ("" = not on its list): the database files the result under it
    if(p.kind == NQ_PLAN_RADAR)
       j = j + "," + NqJsonI("radar_score", (p.dir > 0) ? g_rdUp.score : g_rdDn.score);
@@ -7846,6 +8000,13 @@ void NqTrade()
                g_note = "RADAR: VOLATILITY EXPANSION - needs score " + IntegerToString(InpVolExpandRadar) + " (" + IntegerToString(rdScore) + "/10)";
                continue;
             }
+            // EVIDENCE FILTERS (1.13.0): a pullback needs its higher-timeframe context with it
+            string ewhy = "";
+            if(NqEvidenceBlocksPlan(pl, ewhy))
+            {
+               g_note = ewhy;
+               continue;
+            }
             // MH15 PLUS (every plan kind): ADR ROOM (TP1 must fit inside the day's forecast range), the LADDER
             // (the row with the least room stands aside) and the STUDY VOTE. They only remove an entry
             string swhy = "";
@@ -7923,6 +8084,12 @@ void NqTrade()
    if(NqMacroBlocks(st, 0, false, mwhy))
    {
       g_note = "SCALP TRIGGER " + sideT + " - " + mwhy;
+      return;
+   }
+   string ewhy = "";
+   if(NqEvidenceBlocksScalp(st, ewhy))
+   {
+      g_note = "SCALP TRIGGER " + sideT + " - " + ewhy;
       return;
    }
    double entry = (st > 0) ? SymbolInfoDouble(g_sym, SYMBOL_ASK) : SymbolInfoDouble(g_sym, SYMBOL_BID);
@@ -9816,7 +9983,7 @@ string NqFibText()
 int NqStudiesHeight(double sc)
 {
    int rh = (int)MathRound(17 * sc);
-   int rows = 1 + NQ_LADDER_ROWS + 10 + ((g_nMyLv > 0) ? 1 : 0);
+   int rows = 1 + NQ_LADDER_ROWS + 11 + ((g_nMyLv > 0) ? 1 : 0);
    return g_fcCollapsed ? (rh + 6) : (rh + 3 + rows * rh + 4);
 }
 
@@ -9926,6 +10093,30 @@ void NqDrawStudies(int x, int y, int W, double sc, color cMetal)
    yr += rh;
    // candle integrity: which timeframes are valid, the last legitimate close, holes in the study window
    NqRow("fg", kx, vx, yr, "CANDLES", NqGapRowText(), (g_gapText != "") ? cBlock : ((g_gap15.nData > 0) ? cWait : cVal), cKey, fs);
+   yr += rh;
+   // where the price sits in the N-day range (the trend rules are late at a range's edge)
+   string rgT = "UNKNOWN - no H4 bars";
+   color rgC = cDim;
+   double rLo = 0.0;
+   double rHi = 0.0;
+   double rPos = NqRangePos(SymbolInfoDouble(g_sym, SYMBOL_BID), rLo, rHi);
+   if(rPos > NQ_NO_RANGE + 1.0)
+   {
+      rgT = IntegerToString(InpRangeDays) + "-day range " + NqPx(rLo) + " - " + NqPx(rHi) + "   price at " + DoubleToString(100.0 * rPos, 0) + "%";
+      rgC = cVal;
+      if(rPos < InpRangeEdge)
+      {
+         rgT = rgT + "   BOTTOM of the range: a SELL here is late";
+         rgC = cWait;
+      }
+      if(rPos > 1.0 - InpRangeEdge)
+      {
+         rgT = rgT + "   TOP of the range: a BUY here is late";
+         rgC = cWait;
+      }
+      rgT = rgT + (g_rangeEdgeGate ? "   (edge gate ON)" : "   (edge gate off: the journal measures it)");
+   }
+   NqRow("fr", kx, vx, yr, "RANGE", rgT, rgC, cKey, fs);
    yr += rh;
    // this chart's day forecast
    string fcT = "UNKNOWN - " + g_fc.why + " (no gate)";

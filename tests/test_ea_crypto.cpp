@@ -99,13 +99,20 @@ static std::string lbl(const char *id)
    return s;
 }
 // the v1.9 gates off, so the engine's own behaviour is checked as before (the M sections test them)
-static void relax()
+// kindsOn = false keeps the plan-kind switches at the file's own defaults (the restart test: OnInit restores them)
+static void relax(bool kindsOn = true)
 {
    g_clockGuards = false;
    g_macroGate = false;
    g_smartExit = false;
    g_profitLock = false;
    g_flipCutLoss = false;
+   g_tradeRadar = kindsOn ? true : InpTradeRadar;    // 1.13.0: every plan kind on and the evidence filters off, as before (section V1 tests them)
+   g_tradeQml = kindsOn ? true : InpTradeQml;
+   g_tradeSwingQml = kindsOn ? true : InpTradeSwingQml;
+   g_scalpNotH1 = false;
+   g_pbNeedH1 = false;
+   g_swingPbNeedH4 = false;
    g_adrGate = false;      // the v1.11 MH15 PLUS gates off too (the S sections test them)
    g_ladderGate = false;
    g_studyGate = false;
@@ -435,7 +442,7 @@ int main()
    {
       load(btc, "BTCUSD", "BTC", 2, 0.01, 0.01);
       startAt(START);
-      relax();
+      relax(false);
       run(START + 1, START + 900);
       std::vector<NqPlan> plans = g_plans;
       std::vector<NqSignal> sigs = g_sigs;
@@ -445,7 +452,7 @@ int main()
       OnDeinit(0);
       CHECK(SIM.objs.empty(), "deinit removes every object");
       CHECK(OnInit() == INIT_SUCCEEDED, "re-init");
-      relax();
+      relax(false);
       CHECK(g_nPlans == nPl && g_nSig == nSg, "same number of plans and signals");
       bool same = true;
       for(int k = 0; k < nPl; k++)
@@ -571,7 +578,7 @@ int main()
       }
       std::printf("    %d rows\n", rows);
       CHECK(rows == 13, "13 engine rows (H4 / H1, MACRO VOTE, NEWS, WEEK / SMART, COIN PROFILE, VOL REGIME + the 7 engine rows)");
-      CHECK(studyRows == (g_studies ? 10 : 0), "the MH15 PLUS table: 10 rows under its ladder (CANDLES first) when the studies are on, none when they are off");
+      CHECK(studyRows == (g_studies ? 11 : 0), "the MH15 PLUS table: 11 rows under its ladder (CANDLES, RANGE first) when the studies are on, none when they are off");
       CHECK(dup == 0, "no key twice");
       CHECK(empty == 0, "every row has a value");
       CHECK(lbl("h1").find("ENGINE") != std::string::npos && lbl("h2").find("NY TRAP  +  PENDING ORDER BOARD") != std::string::npos, "engine table + board");
@@ -865,7 +872,7 @@ int main()
          else if(ch == ']') brackets--;
       }
       CHECK(braces == 0 && brackets == 0 && !inStr && last.back() == '}', "the snapshot is balanced JSON");
-      for(const char *k : {"\"label\":\"ANALYSIS ONLY - DEMO - NOT A TRADE SIGNAL\"", "\"source\":\"NRTR_QML_CryptoScalper\"", "\"ea_version\":\"1.6.2\"", "\"prof_risk\":1.00", "\"prof_spread_atr\":0.15", "\"lead_symbol\":\"\"", "\"trade_swing\":\"ALL\"", "\"profit_lock\":false", "\"hand_managed\":0", "\"htf\":{", "\"witnesses\":{", "\"macro\":{", "\"news\":{\"state\":\"CLEAR\"", "\"session\":{", "\"portfolio\":{", "\"smart_exit\":{",
+      for(const char *k : {"\"label\":\"ANALYSIS ONLY - DEMO - NOT A TRADE SIGNAL\"", "\"source\":\"NRTR_QML_CryptoScalper\"", "\"ea_version\":\"1.6.3\"", "\"prof_risk\":1.00", "\"prof_spread_atr\":0.15", "\"lead_symbol\":\"\"", "\"trade_swing\":\"ALL\"", "\"profit_lock\":false", "\"hand_managed\":0", "\"htf\":{", "\"witnesses\":{", "\"macro\":{", "\"news\":{\"state\":\"CLEAR\"", "\"session\":{", "\"portfolio\":{", "\"smart_exit\":{",
                            "\"symbol\":\"BTCUSD\"", "\"coin\":\"BTC\"", "\"account_mode\":\"demo\"", "\"ts_server\":", "\"ts_gmt\":",
                            "\"server_offset_sec\":10800", "\"heartbeat_sec\":60", "\"clock\":\"AUTO\"", "\"clock_offset_min\":180", "\"ny_dst\":true", "\"ny_open_min\":990", "\"london_open_min\":600", "\"asia_open_min\":60", "\"rollover_min\":0", "\"fresh\":true", "\"candles\":{\"state\":\"CLOSED FRESH\"",
                            "\"m1_closed_server\":", "\"m1_age_sec\":", "\"atr5\":", "\"m15\":{\"context\":\"", "\"nrtr_level\":",

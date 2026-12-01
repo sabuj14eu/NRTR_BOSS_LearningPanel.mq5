@@ -97,13 +97,20 @@ static std::string lbl(const char *id)
    return s;
 }
 // the v1.9 gates off, so the engine's own behaviour is checked as before (the M sections test them)
-static void relax()
+// kindsOn = false keeps the plan-kind switches at the file's own defaults (the restart test: OnInit restores them)
+static void relax(bool kindsOn = true)
 {
    g_clockGuards = false;
    g_macroGate = false;
    g_smartExit = false;
    g_profitLock = false;
    g_flipCutLoss = false;
+   g_tradeRadar = kindsOn ? true : InpTradeRadar;    // 1.13.0: every plan kind on and the evidence filters off, as before (section V1 tests them)
+   g_tradeQml = kindsOn ? true : InpTradeQml;
+   g_tradeSwingQml = kindsOn ? true : InpTradeSwingQml;
+   g_scalpNotH1 = false;
+   g_pbNeedH1 = false;
+   g_swingPbNeedH4 = false;
    g_adrGate = false;      // the v1.11 MH15 PLUS gates off too (the S sections test them)
    g_ladderGate = false;
    g_studyGate = false;
@@ -433,7 +440,7 @@ int main()
    {
       load(gold, "XAUUSD", "XAU", 2, 0.01, 1.0);
       startAt(START);
-      relax();
+      relax(false);
       run(START + 1, START + 900);
       std::vector<NqPlan> plans = g_plans;
       std::vector<NqSignal> sigs = g_sigs;
@@ -443,7 +450,7 @@ int main()
       OnDeinit(0);
       CHECK(SIM.objs.empty(), "deinit removes every object");
       CHECK(OnInit() == INIT_SUCCEEDED, "re-init");
-      relax();
+      relax(false);
       CHECK(g_nPlans == nPl && g_nSig == nSg, "same number of plans and signals");
       bool same = true;
       for(int k = 0; k < nPl; k++)
@@ -569,7 +576,7 @@ int main()
       }
       std::printf("    %d rows\n", rows);
       CHECK(rows == 12, "12 engine rows (H4 / H1, MACRO VOTE, NEWS, WEEK / SMART, VOL REGIME + the 7 engine rows)");
-      CHECK(studyRows == (g_studies ? 10 : 0), "the MH15 PLUS table: 10 rows under its ladder (CANDLES first) when the studies are on, none when they are off");
+      CHECK(studyRows == (g_studies ? 11 : 0), "the MH15 PLUS table: 11 rows under its ladder (CANDLES, RANGE first) when the studies are on, none when they are off");
       CHECK(dup == 0, "no key twice");
       CHECK(empty == 0, "every row has a value");
       CHECK(lbl("h1").find("ENGINE") != std::string::npos && lbl("h2").find("NY TRAP  +  PENDING ORDER BOARD") != std::string::npos, "engine table + board");
@@ -863,7 +870,7 @@ int main()
          else if(ch == ']') brackets--;
       }
       CHECK(braces == 0 && brackets == 0 && !inStr && last.back() == '}', "the snapshot is balanced JSON");
-      for(const char *k : {"\"label\":\"ANALYSIS ONLY - DEMO - NOT A TRADE SIGNAL\"", "\"source\":\"NRTR_QML_MetalScalper\"", "\"ea_version\":\"1.12.2\"", "\"trade_swing\":\"ALL\"", "\"profit_lock\":false", "\"hand_managed\":0", "\"htf\":{", "\"witnesses\":{", "\"macro\":{", "\"news\":{\"state\":\"CLEAR\"", "\"session\":{", "\"portfolio\":{", "\"smart_exit\":{",
+      for(const char *k : {"\"label\":\"ANALYSIS ONLY - DEMO - NOT A TRADE SIGNAL\"", "\"source\":\"NRTR_QML_MetalScalper\"", "\"ea_version\":\"1.13.0\"", "\"trade_swing\":\"ALL\"", "\"profit_lock\":false", "\"hand_managed\":0", "\"htf\":{", "\"witnesses\":{", "\"macro\":{", "\"news\":{\"state\":\"CLEAR\"", "\"session\":{", "\"portfolio\":{", "\"smart_exit\":{",
                            "\"symbol\":\"XAUUSD\"", "\"metal\":\"GOLD\"", "\"account_mode\":\"demo\"", "\"ts_server\":", "\"ts_gmt\":",
                            "\"server_offset_sec\":10800", "\"heartbeat_sec\":60", "\"clock\":\"AUTO\"", "\"clock_offset_min\":180", "\"ny_dst\":true", "\"ny_open_min\":990", "\"london_open_min\":600", "\"asia_open_min\":60", "\"rollover_min\":0", "\"fresh\":true", "\"candles\":{\"state\":\"CLOSED FRESH\"",
                            "\"m1_closed_server\":", "\"m1_age_sec\":", "\"atr5\":", "\"m15\":{\"context\":\"", "\"nrtr_level\":",
@@ -2634,6 +2641,81 @@ int main()
       OnDeinit(0);
    }
    end("G3");
+   begin("V1 evidence filters (1.13.0): radar / QML / swing QML off by default; no scalp against H1; a pullback needs H1, a swing pullback needs H4; no context = no filter");
+   {
+      load(gold, "XAUUSD", "XAU", 2, 0.01, 1.0);
+      startAt(START);
+      NqPlan rp, qp, pp, sq, sp, ny;
+      rp.kind = NQ_PLAN_RADAR; rp.tf = 300; rp.dir = 1;
+      qp.kind = NQ_PLAN_QML; qp.tf = 300; qp.dir = 1;
+      pp.kind = NQ_PLAN_PB; pp.tf = 300; pp.dir = 1;
+      sq.kind = NQ_PLAN_QML; sq.tf = 900; sq.dir = 1;
+      sp.kind = NQ_PLAN_PB; sp.tf = 900; sp.dir = 1;
+      ny.kind = NQ_PLAN_NY; ny.tf = 300; ny.dir = 1;
+      CHECK(!g_tradeRadar && !g_tradeQml && !g_tradeSwingQml && !NqKindEnabled(rp) && !NqKindEnabled(qp) && !NqKindEnabled(sq),
+            "defaults: RADAR, M5 QML and M15 swing QML are not traded");
+      CHECK(NqKindEnabled(pp) && NqKindEnabled(sp) && NqKindEnabled(ny) && InpScalpAuto, "the M5 pullback, the M15 swing pullback, the NY trap and the scalp stay on");
+      CHECK(g_scalpNotH1 && g_pbNeedH1 && g_swingPbNeedH4, "the three evidence filters are on by default");
+      g_tradeRadar = true; g_tradeQml = true; g_tradeSwingQml = true;
+      CHECK(NqKindEnabled(rp) && NqKindEnabled(qp) && NqKindEnabled(sq), "each kind comes back with its own switch");
+      std::string why;
+      // no H1 / H4 at this broker: nothing to judge by, nothing filtered
+      g_h1Ok = false; g_h4Ok = false;
+      CHECK(!NqEvidenceBlocksPlan(pp, why) && !NqEvidenceBlocksPlan(sp, why) && !NqEvidenceBlocksScalp(1, why) && !NqEvidenceBlocksScalp(-1, why), "no H1 / H4 context: no filter");
+      auto setCtx = [&](NqSeries &h, bool &ok, int ctx, double ema) { ok = true; h.n = 1; h.ctx.assign(1, ctx); h.emaS.assign(1, ema); };
+      // H1 not ready (EMA200 still 0): the context is not stated, so there is no filter
+      setCtx(g_h1, g_h1Ok, 0, 0.0);
+      CHECK(!NqEvidenceBlocksPlan(pp, why) && !NqEvidenceBlocksScalp(1, why), "H1 EMA not ready: not a context, no filter");
+      // H1 BULLISH
+      setCtx(g_h1, g_h1Ok, 1, 4000.0);
+      CHECK(!NqEvidenceBlocksPlan(pp, why) && !NqEvidenceBlocksScalp(1, why), "H1 BULLISH: a BUY pullback and a BUY scalp pass");
+      CHECK(NqEvidenceBlocksScalp(-1, why) && why.find("AGAINST THE H1 CONTEXT (H1 BULLISH)") == 0, "... a SELL scalp is against H1: removed, with the reason");
+      pp.dir = -1;
+      CHECK(NqEvidenceBlocksPlan(pp, why) && why.find("PULLBACK needs the H1 context WITH it (H1 BULLISH)") == 0, "... a SELL pullback is against H1: removed");
+      pp.dir = 1;
+      // H1 NEUTRAL
+      setCtx(g_h1, g_h1Ok, 0, 4000.0);
+      CHECK(NqEvidenceBlocksPlan(pp, why) && why.find("(H1 NEUTRAL)") != std::string::npos, "H1 NEUTRAL: a pullback is not WITH it, removed (51% in the journal)");
+      CHECK(!NqEvidenceBlocksScalp(1, why) && !NqEvidenceBlocksScalp(-1, why), "... a scalp is not AGAINST it, both sides pass (63-64% in the journal)");
+      // the swing pullback reads H4, not H1
+      setCtx(g_h1, g_h1Ok, -1, 4000.0);
+      setCtx(g_h4, g_h4Ok, 1, 4000.0);
+      CHECK(!NqEvidenceBlocksPlan(sp, why), "swing BUY pullback with H4 BULLISH passes whatever H1 says");
+      setCtx(g_h4, g_h4Ok, 0, 4000.0);
+      CHECK(NqEvidenceBlocksPlan(sp, why) && why.find("SWING PULLBACK needs the H4 context WITH it (H4 NEUTRAL)") == 0, "swing pullback with H4 NEUTRAL: removed (42% in the journal)");
+      CHECK(!NqEvidenceBlocksPlan(qp, why) && !NqEvidenceBlocksPlan(ny, why) && !NqEvidenceBlocksPlan(rp, why), "the filters touch pullbacks only: QML, NY trap and radar are not judged by them");
+      // each on its own switch
+      g_pbNeedH1 = false;
+      setCtx(g_h1, g_h1Ok, -1, 4000.0);
+      CHECK(!NqEvidenceBlocksPlan(pp, why) && NqEvidenceBlocksPlan(sp, why) && NqEvidenceBlocksScalp(1, why), "pullback filter off: only that one is lifted");
+      g_swingPbNeedH4 = false; g_scalpNotH1 = false;
+      CHECK(!NqEvidenceBlocksPlan(sp, why) && !NqEvidenceBlocksScalp(1, why), "all three off: nothing is removed");
+      // RANGE POSITION: 60 H4 bars between 4000 and 4100
+      g_h4Ok = true; g_h4.n = 60; g_h4.h.assign(60, 4090.0); g_h4.l.assign(60, 4010.0); g_h4.h[20] = 4100.0; g_h4.l[40] = 4000.0;
+      double lo = 0, hi = 0;
+      CHECK(near(NqRangePos(4010.0, lo, hi), 0.10) && near(lo, 4000.0) && near(hi, 4100.0) && near(NqRangePos(4095.0, lo, hi), 0.95) && NqRangePos(3990.0, lo, hi) < 0.0,
+            "range position: 0 at the low, 1 at the high of the last 10 days of H4 bars, negative under it");
+      pp.dir = -1; pp.entry = 4010.0;
+      CHECK(!g_rangeEdgeGate && !NqEvidenceBlocksPlan(pp, why), "the edge gate is OFF by default: a SELL at 10% of the range is measured, not removed");
+      pp.risk = 2.0; pp.keyTime = T0; pp.madeAt = T0; pp.idx = 0; pp.sl = 4012.0; pp.tp1 = 4008.0; pp.tp2 = 4006.0; pp.lvlA = 1; pp.lvlB = 1; pp.status = NQ_PL_ACTIVE; pp.statusIdx = 0; pp.fillIdx = -1;
+      std::string ev = NqEventJson(pp, "armed", "");
+      CHECK(ev.find("\"range_pos\":0.10") != std::string::npos && ev.find("\"range_low\":4000.00") != std::string::npos && ev.find("\"range_days\":10") != std::string::npos &&
+            ev.find("\"risk_atr\":") != std::string::npos, "every journal event carries range_pos, the range and risk_atr");
+      g_rangeEdgeGate = true;
+      CHECK(NqEvidenceBlocksPlan(pp, why) && why.find("RANGE EDGE: SELL at 10% of the 10-day range (4000.00 - 4100.00): selling the bottom of the range") == 0,
+            "gate ON: a pullback SELL in the bottom fifth of the range is removed, with the reason");
+      pp.entry = 4050.0;
+      CHECK(!NqEvidenceBlocksPlan(pp, why), "... a SELL in the middle of the range passes");
+      pp.dir = 1; pp.entry = 4090.0;
+      CHECK(NqEvidenceBlocksPlan(pp, why) && why.find("RANGE EDGE: BUY at 90%") == 0 && why.find("buying the top") != std::string::npos, "... a BUY in the top fifth is removed");
+      qp.dir = -1; qp.entry = 4005.0;
+      CHECK(!NqEvidenceBlocksPlan(qp, why), "... a QML (a reversal plan) is not judged by it");
+      g_h4Ok = false;
+      CHECK(!NqEvidenceBlocksPlan(pp, why) && NqRangePos(4090.0, lo, hi) < -100.0, "no H4 bars: no range, no gate");
+      g_rangeEdgeGate = false;
+      OnDeinit(0);
+   }
+   end("V1");
    // METAL-ONLY END
 
    std::printf("\nEA TESTS: %d checks passed, %d failed\n", g_pass, g_fail);
