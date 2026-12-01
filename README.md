@@ -70,6 +70,39 @@ cut; it has no `InpProfitLock` or session masks (those take their defaults). F7 
 first (metal and crypto), a demo chart second, the real terminal last - tests passing is not a
 reason to flip the Algo button.
 
+## Metal 1.13.0: evidence filters from the journal's own outcomes (2026-11-26)
+
+SignalMesh scored 14,276 journaled plans of the NRTR EAs (3 Oct - 25 Nov 2026; "win" = TP1 before the SL;
+found on the first 80% of the dates, checked on the last 20%; 124 cells tested, selection disclosed).
+The metal EA now acts on what that table says. **Metal only**: the crypto twin (1.6.3) carries the code
+and keeps every default it had; the forex EA is untouched.
+
+| Finding | n | What the metal EA does (each its own switch) |
+|---|---|---|
+| RADAR 32%, below 50% at every score, session, symbol and context | 2,153 | `InpTradeRadar = false` |
+| M5 QML 47%, no condition above 50% | 1,966 | `InpTradeQml = false` |
+| M15 swing QML 48%, no condition above 50% | 614 | new `InpTradeSwingQml = false` (the swing pullback stays on `InpTradeSwing`) |
+| SCALP against the H1 context 58% then 54% (needs 61%) - **confirmed on both halves**; with / neutral 63-64% | 1,901 | `InpScalpNotAgainstH1 = true`: no scalp against H1 |
+| M5 pullback with the H1 context 56%; neutral 51%; against 46% | 1,619 | `InpPbNeedH1 = true`: a pullback needs H1 with it |
+| M15 swing pullback with the H4 context 60%; otherwise 42% | 493 | `InpSwingPbNeedH4 = true`: a swing pullback needs H4 with it |
+| Metal scalps (XAUUSD 68%, XAGUSD 76%; magic 180915: 72% of 948, 72% of 170 after) | 1,118 | unchanged: the scalp is this EA's best-measured setup |
+
+A kind that is switched off is **still drawn on the board and journaled**, so its results keep
+accumulating and it can come back on evidence. A context that is not available (no H1 / H4 bars, EMA200
+not ready) = no filter. The two pullback rows were consistent on both halves but only the scalp row
+passed the platform's own confirmation test; they are with-trend setups, so the direction of the effect
+was expected, not dredged.
+
+**RANGE POSITION (measured, not yet acted on).** The trend rules are late in a range: after 44 -> 42
+they sell 42, after the turn they buy 44. Every plan event now carries `range_pos` (0 = the low, 1 = the
+high of the last `InpRangeDays` = 10 days of closed H4 bars), `range_low`, `range_high` and `risk_atr`
+(the stop in ATR(M5)); the table has a `RANGE` row that says when the price is in the bottom or top
+fifth. The **RANGE EDGE gate** (`InpRangeEdgeGate`: no pullback / scalp SELL at the bottom of the range,
+no BUY at its top) exists and is **off**: it is a hypothesis until the journal shows that edge entries
+lose. Ask SignalMesh for the win rate by `range_pos` bucket per side after a week or two.
+
+---
+
 ## The SignalMesh asset name (metal 1.12.2 / forex 1.2.2 / crypto 1.6.2 / Pine twin 18.12-mt5.5)
 
 Every journal event and every telemetry snapshot of all four EAs now carries `asset`: SignalMesh's own
